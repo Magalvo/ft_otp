@@ -8,6 +8,7 @@ Usage:
 Bonus:
     ./ft_otp -s key.hex               generate a new random hex key (seed)
     ./ft_otp -q ft_otp.key            show the key as a QR code for phone apps
+    ./ft_otp --gui [ft_otp.key]       open the graphical interface
 
 The passphrase protecting ft_otp.key is asked on the terminal. For scripts,
 it can be given in the FT_OTP_PASSPHRASE environment variable instead.
@@ -77,6 +78,8 @@ def main() -> int:
                       help="bonus: write a new random 64-char hex key")
     mode.add_argument("-q", metavar="KEYFILE",
                       help="bonus: show an encrypted key as a QR code")
+    mode.add_argument("--gui", metavar="KEYFILE", nargs="?", const=KEY_FILE,
+                      help="bonus: open the graphical interface")
     args = parser.parse_args()
 
     try:
@@ -86,7 +89,9 @@ def main() -> int:
             return show_code(args.k)
         if args.s is not None:
             return new_seed_file(args.s)
-        return show_qr(args.q)
+        if args.q is not None:
+            return show_qr(args.q)
+        return open_gui(args.gui)
     except (InvalidKeyError, VaultError, PassphraseError) as e:
         return fail(str(e))
     except OSError as e:
@@ -132,6 +137,19 @@ def show_qr(key_file: str) -> int:
         print("(this terminal can't draw the QR code: open the PNG instead)")
     print(f"QR code also saved in {QR_FILE}. Scan it with an authenticator")
     print("app, then delete it: it contains your key in clear.")
+    return 0
+
+
+def open_gui(key_file: str) -> int:
+    """--gui (bonus): open the Tkinter window."""
+    try:
+        import gui
+    except ImportError:
+        return fail("the GUI needs Tkinter (on Ubuntu: apt install python3-tk).")
+    try:
+        gui.run(key_file)
+    except gui.tk.TclError as e:  # e.g. no display available
+        return fail(f"cannot open a window: {e}.")
     return 0
 
 
