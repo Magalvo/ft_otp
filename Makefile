@@ -18,7 +18,7 @@ test: all
 	$(PYTHON) -m unittest discover -s tests -v
 
 clean:
-	rm -f ft_otp.key
+	rm -f ft_otp.key ft_otp_qr.png
 	find . -name __pycache__ -type d -prune -exec rm -rf {} +
 
 fclean: clean

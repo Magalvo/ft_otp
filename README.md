@@ -32,6 +32,20 @@ Passphrase:
 For scripts, the passphrase can be given in `FT_OTP_PASSPHRASE` instead of
 being typed.
 
+## Bonus: seed generation and QR code
+
+```sh
+$ ./ft_otp -s seed.hex          # new random 64-char hex key
+New seed saved in seed.hex. Store it with: ./ft_otp -g seed.hex
+$ ./ft_otp -g seed.hex
+$ ./ft_otp -q ft_otp.key        # QR code in the terminal + ft_otp_qr.png
+```
+
+Scan the QR code with an authenticator app (Google Authenticator, Authy,
+FreeOTP...): the app shows the same codes as `./ft_otp -k`. The QR code
+holds an `otpauth://totp/...` URI with the key in base32, so delete
+`ft_otp_qr.png` after scanning it.
+
 Check against the reference tool:
 
 ```sh
@@ -45,7 +59,8 @@ oathtool --totp $(cat key.hex)
 | `otp.py` | `hotp()`: HMAC-SHA1 of the 8-byte big-endian counter, dynamic truncation, `% 10^6`. `totp()`: HOTP with `counter = unix_time // 30`. |
 | `keyfile.py` | Reads and validates the hex key (≥ 64 chars, hex only, even length). |
 | `vault.py` | Encrypts the key: passphrase → scrypt (random 16-byte salt) → Fernet (AES + HMAC). File: `FTOTP1` + salt + token. |
-| `ft_otp` | Command line: `-g` / `-k`, passphrase prompt, error messages. |
+| `qr.py` | Bonus: random seed (`secrets`), `otpauth://` URI (base32 secret), QR code as PNG and terminal text. |
+| `ft_otp` | Command line: `-g` / `-k` (and bonus `-s` / `-q`), passphrase prompt, error messages. |
 
 No TOTP/HOTP library is used: only `hmac`, `hashlib`, `struct`, `time` and
-`cryptography` (for the key file encryption).
+`cryptography` (for the key file encryption), plus `qrcode` for the bonus.

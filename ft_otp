@@ -5,6 +5,10 @@ Usage:
     ./ft_otp -g <file with hex key>   save the key encrypted in ft_otp.key
     ./ft_otp -k ft_otp.key            print the current 6-digit code
 
+Bonus:
+    ./ft_otp -s key.hex               generate a new random hex key (seed)
+    ./ft_otp -q ft_otp.key            show the key as a QR code for phone apps
+
 The passphrase protecting ft_otp.key is asked on the terminal. For scripts,
 it can be given in the FT_OTP_PASSPHRASE environment variable instead.
 """
@@ -20,13 +24,14 @@ VENV = os.path.join(HERE, ".venv")
 
 
 def use_project_venv() -> None:
-    """Re-run this script with the project's .venv if `cryptography` is missing.
+    """Re-run this script with the project's .venv if a dependency is missing.
 
     This lets `./ft_otp` work right after `make`, without activating the
     virtual environment by hand.
     """
     try:
         import cryptography  # noqa: F401
+        import qrcode  # noqa: F401
         return
     except ImportError:
         pass
@@ -37,8 +42,8 @@ def use_project_venv() -> None:
     already_in_venv = os.path.normcase(os.path.realpath(sys.prefix)) == \
         os.path.normcase(os.path.realpath(VENV))
     if not os.path.exists(venv_python) or already_in_venv:
-        sys.exit("./ft_otp: error: missing dependency 'cryptography'. "
-                 "Run 'make' first.")
+        sys.exit("./ft_otp: error: missing dependencies "
+                 "(cryptography, qrcode). Run 'make' first.")
     argv = [venv_python, os.path.realpath(__file__), *sys.argv[1:]]
     if os.name == "nt":
         # Windows has no real exec(): run a child and pass on its exit code.
@@ -53,6 +58,7 @@ from otp import totp  # noqa: E402
 from vault import VaultError, load_key, save_key  # noqa: E402
 
 KEY_FILE = "ft_otp.key"          # the subject fixes this name
+QR_FILE = "ft_otp_qr.png"
 PASSPHRASE_ENV = "FT_OTP_PASSPHRASE"
 
 
@@ -67,14 +73,24 @@ def main() -> int:
                       help="hex key file (64+ hex chars) to store encrypted")
     mode.add_argument("-k", metavar="KEYFILE",
                       help="encrypted key file to generate a code from")
+    mode.add_argument("-s", metavar="HEXFILE",
+                      help="bonus: write a new random 64-char hex key")
+    mode.add_argument("-q", metavar="KEYFILE",
+                      help="bonus: show an encrypted key as a QR code")
     args = parser.parse_args()
 
     try:
         if args.g is not None:
             return generate(args.g)
-        return show_code(args.k)
+        if args.k is not None:
+            return show_code(args.k)
+        if args.s is not None:
+            return new_seed_file(args.s)
+        return show_qr(args.q)
     except (InvalidKeyError, VaultError, PassphraseError) as e:
         return fail(str(e))
+    except OSError as e:
+        return fail(f"cannot write '{e.filename}': {e.strerror}.")
     except (KeyboardInterrupt, EOFError):
         print(file=sys.stderr)
         return fail("cancelled.")
@@ -93,6 +109,29 @@ def show_code(key_file: str) -> int:
     """-k: decrypt the key file and print the current TOTP code."""
     key = load_key(key_file, ask_passphrase(confirm=False))
     print(totp(key))
+    return 0
+
+
+def new_seed_file(path: str) -> int:
+    """-s (bonus): write a fresh random hex key to `path`."""
+    from qr import new_seed, write_private
+    write_private(path, new_seed().encode("ascii"))
+    print(f"New seed saved in {path}. Store it with: ./ft_otp -g {path}")
+    return 0
+
+
+def show_qr(key_file: str) -> int:
+    """-q (bonus): show the decrypted key as a QR code for phone apps."""
+    from qr import otpauth_uri, qr_text, save_qr_png
+    key = load_key(key_file, ask_passphrase(confirm=False))
+    uri = otpauth_uri(key)
+    save_qr_png(uri, QR_FILE)
+    try:
+        print(qr_text(uri))
+    except UnicodeEncodeError:
+        print("(this terminal can't draw the QR code: open the PNG instead)")
+    print(f"QR code also saved in {QR_FILE}. Scan it with an authenticator")
+    print("app, then delete it: it contains your key in clear.")
     return 0
 
 

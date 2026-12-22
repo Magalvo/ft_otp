@@ -6,3 +6,6 @@ __pycache__/
 ft_otp.key
 *.hex
 key.txt
+
+# bonus: the QR image holds the key in clear
+ft_otp_qr.png
