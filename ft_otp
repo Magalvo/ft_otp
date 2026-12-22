@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""ft_otp: store a hex key encrypted, and generate TOTP codes from it.
+
+Usage:
+    ./ft_otp -g <file with hex key>   save the key encrypted in ft_otp.key
+    ./ft_otp -k ft_otp.key            print the current 6-digit code
+
+The passphrase protecting ft_otp.key is asked on the terminal. For scripts,
+it can be given in the FT_OTP_PASSPHRASE environment variable instead.
+"""
+
+import argparse
+import getpass
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+VENV = os.path.join(HERE, ".venv")
+
+
+def use_project_venv() -> None:
+    """Re-run this script with the project's .venv if `cryptography` is missing.
+
+    This lets `./ft_otp` work right after `make`, without activating the
+    virtual environment by hand.
+    """
+    try:
+        import cryptography  # noqa: F401
+        return
+    except ImportError:
+        pass
+    if os.name == "nt":
+        venv_python = os.path.join(VENV, "Scripts", "python.exe")
+    else:
+        venv_python = os.path.join(VENV, "bin", "python")
+    already_in_venv = os.path.normcase(os.path.realpath(sys.prefix)) == \
+        os.path.normcase(os.path.realpath(VENV))
+    if not os.path.exists(venv_python) or already_in_venv:
+        sys.exit("./ft_otp: error: missing dependency 'cryptography'. "
+                 "Run 'make' first.")
+    argv = [venv_python, os.path.realpath(__file__), *sys.argv[1:]]
+    if os.name == "nt":
+        # Windows has no real exec(): run a child and pass on its exit code.
+        sys.exit(subprocess.call(argv))
+    os.execv(venv_python, argv)  # replace this process with the venv one
+
+
+use_project_venv()
+
+from keyfile import InvalidKeyError, load_hex_key  # noqa: E402
+from otp import totp  # noqa: E402
+from vault import VaultError, load_key, save_key  # noqa: E402
+
+KEY_FILE = "ft_otp.key"          # the subject fixes this name
+PASSPHRASE_ENV = "FT_OTP_PASSPHRASE"
+
+
+class PassphraseError(Exception):
+    """Raised when no usable passphrase was entered."""
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="ft_otp")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("-g", metavar="KEYFILE",
+                      help="hex key file (64+ hex chars) to store encrypted")
+    mode.add_argument("-k", metavar="KEYFILE",
+                      help="encrypted key file to generate a code from")
+    args = parser.parse_args()
+
+    try:
+        if args.g is not None:
+            return generate(args.g)
+        return show_code(args.k)
+    except (InvalidKeyError, VaultError, PassphraseError) as e:
+        return fail(str(e))
+    except (KeyboardInterrupt, EOFError):
+        print(file=sys.stderr)
+        return fail("cancelled.")
+
+
+def generate(hex_source: str) -> int:
+    """-g: validate the hex key, then save it encrypted in ft_otp.key."""
+    key = load_hex_key(hex_source)  # validate before asking for anything
+    passphrase = ask_passphrase(confirm=True)
+    save_key(KEY_FILE, key, passphrase)
+    print(f"Key was successfully saved in {KEY_FILE}.")
+    return 0
+
+
+def show_code(key_file: str) -> int:
+    """-k: decrypt the key file and print the current TOTP code."""
+    key = load_key(key_file, ask_passphrase(confirm=False))
+    print(totp(key))
+    return 0
+
+
+def ask_passphrase(confirm: bool) -> str:
+    """Return the passphrase from the environment or the terminal."""
+    passphrase = os.environ.get(PASSPHRASE_ENV)
+    if passphrase is None:
+        # getpass doesn't echo what you type, so it isn't shown on screen.
+        passphrase = getpass.getpass("Passphrase: ")
+        if confirm and getpass.getpass("Confirm passphrase: ") != passphrase:
+            raise PassphraseError("passphrases do not match.")
+    if not passphrase:
+        raise PassphraseError("passphrase must not be empty.")
+    return passphrase
+
+
+def fail(message: str) -> int:
+    """Print an error in the subject's format and return a failure status."""
+    print(f"./ft_otp: error: {message}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

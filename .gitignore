@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+
+# secrets: never commit real keys
+ft_otp.key
+*.hex
+key.txt
